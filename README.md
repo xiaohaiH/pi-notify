@@ -1,0 +1,78 @@
+# @xiaohaih/pi-notify
+
+Pi 整轮任务结束后的跨平台桌面提醒
+
+## 安装
+
+支持 Windows、macOS 和 Linux, 要求已安装 Pi (`@earendil-works/pi-coding-agent`), 无需为本扩展重复安装 Pi. 通过 npm 安装的 Pi 要求 Node.js 22.19+, 这是宿主要求, 并非桌面通知功能的独立要求
+
+当前声明兼容 Pi >=1.4.0 <2, 实际开发测试使用 Pi 1.7.0, 尚未验证 Pi 1.4.0 的兼容性
+
+发布到 npm 后:
+
+```sh
+pi install npm:@xiaohaih/pi-notify
+```
+
+本地源码安装或隔离测试:
+
+```sh
+pi install .
+# 或仅本次加载
+pi -ne -e ./src/index.ts
+```
+
+安装后重新打开 Pi 或 `/reload`, 输入 `/notify-demo` 测试. 此命令不调用模型. 卸载时用 `pi list` 查看来源, 再执行 `pi remove <安装来源>`
+
+从旧版合并问答扩展迁移时, 先更新 `@xiaohaih/pi-ask-user` 到已移除通知逻辑的版本并重新加载, 再加载本包, 避免重复提醒. 两个包互不依赖, 可分别安装
+
+## 行为
+
+- 监听 `agent_settled`, 不将 `agent_end`、每次工具执行或问答按钮当作整轮结束
+- 中断、模型错误、没有助手回答、关闭会话时不报完成; 同轮完成不重复提醒
+- 不限制运行模式, TUI、RPC、Print / JSON 和加载了本扩展的 TelePi 均可发送桌面通知; 提醒显示在运行宿主的电脑, 不在远程客户端
+- TelePi 的 TG 完成提醒由 TelePi 独立发送, `/notifications` 不控制本扩展的桌面提醒
+- 标题取本轮问题, 最多 80 个 Unicode 码点; 正文取最终助手可见回复, 每行 24 个码点、最多两行, 超出加省略号
+- 只请求显示系统通知, 不添加打开按钮、点击动作、窗口定位、前台切换或后台激活器; 系统自身行为由桌面环境决定
+- Windows 使用 PowerShell 和系统已注册的应用 ID, 不创建快捷方式、自定义应用身份或注册项
+- macOS 使用系统自带的 `osascript`, 需要允许脚本宿主发送通知
+- Linux 使用 `notify-send`, 需要安装该命令 (如 Debian / Ubuntu 的 `libnotify-bin`) 并具有可访问的桌面通知服务和会话 D-Bus
+
+系统关闭通知、勿扰模式、宿主没有交互桌面时可能不显示. API 成功不代表用户看见. 通知不代表任务结果或业务验证成功
+
+## 安全与隐私
+
+问题和回复摘要可能出现在通知中心及锁屏, 自动化和远程任务也会触发宿主桌面提醒. 所有后端均不使用 shell 拼接命令: Windows 通过标准输入 JSON 接收文本并转义 XML, macOS 使用固定 AppleScript 从独立参数读取文本, Linux 使用独立参数及 `--` 分隔符. PowerShell 脚本保留 UTF-8 BOM, 兼容 Windows PowerShell 5.1. 执行超时为 10 秒, 命令缺失、调用失败或不支持的平台在 Pi 内提示, 不重试且不影响任务结果
+
+SSH、容器、后台服务或未登录的宿主可能无法连接桌面通知服务, 安装扩展不等于具备交互桌面. 不自动安装系统命令或修改通知权限
+
+## 文件
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/index.ts` | 生命周期事件、`/notify-demo` |
+| `src/completion.ts` | 完成状态跟踪、去重 |
+| `src/desktop-notification.ts` | Windows / macOS / Linux 通知后端、进程超时 |
+| `src/notification-preview.ts` | 通知标题和短摘要 |
+| `src/notify-windows.ps1` | Windows Toast API |
+| `tests/` | 状态、摘要、安全、BOM 和真实加载器回归测试 |
+
+## 开发与发布
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm pack --dry-run
+npm audit
+npm publish --access public
+```
+
+包名为 `@xiaohaih/pi-notify`, 已配置公开发布. 发布前确认作用域权限; 此文档不表示已发布. 后续发布需递增版本并同步锁文件
+
+自动测试不触发实际系统通知, 不代替用户桌面可见性验证. 请在目标系统的交互桌面运行 `/notify-demo` 检查实际效果. macOS / Linux 后端由模拟进程测试覆盖, 尚未进行真实桌面验证. GitHub Actions 配置覆盖 Windows / Linux 和 Node.js 22 / 24
+
+仓库自带 `.gitignore`, 排除依赖、打包产物、覆盖率、本地历史和环境变量文件. 发布包只包含 `src/`、README 和许可证, 无额外运行时依赖
+
+## License
+
+MIT

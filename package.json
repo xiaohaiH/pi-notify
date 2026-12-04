@@ -1,0 +1,23 @@
+{
+  "name": "@xiaohaih/pi-notify",
+  "version": "0.1.1",
+  "description": "Pi 整轮任务完成后的跨平台桌面通知扩展",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["pi-package", "pi", "extension", "windows", "macos", "linux", "notification"],
+  "files": ["src/", "README.md", "LICENSE"],
+  "pi": { "extensions": ["./src/index.ts"] },
+  "publishConfig": { "access": "public" },
+  "engines": { "node": ">=22.19.0" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": ">=1.4.0" },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}
