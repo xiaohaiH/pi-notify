@@ -1,6 +1,6 @@
 {
   "name": "@xiaohaih/pi-notify",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Pi 整轮任务完成后的跨平台桌面通知扩展",
   "type": "module",
   "license": "MIT",
