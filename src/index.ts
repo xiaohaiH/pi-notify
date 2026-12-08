@@ -17,7 +17,10 @@ export function registerNotifyExtension(pi: ExtensionAPI, notify = showDesktopNo
   });
   pi.on("tool_execution_start", async (event, ctx) => {
     if (event.toolName !== "ask_user" || !ctx.hasUI || ctx.signal?.aborted) return;
-    const question = event.args?.question;
+    const questions = event.args?.questions;
+    const question = Array.isArray(questions)
+      ? questions.map(item => item && typeof item.question === "string" ? item.question : "").filter(Boolean).join("\n")
+      : event.args?.question;
     if (typeof question !== "string" || !question.trim()) return;
     const preview = notificationPreview("Pi 等待你回答", question);
     try {

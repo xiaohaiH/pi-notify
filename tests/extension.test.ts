@@ -90,6 +90,14 @@ test("忽略其他工具和无效问题, 问题摘要清洗并截断", async () 
   assert.deepEqual(f.calls, [["Pi 等待你回答", "问".repeat(24) + "\n" + "问".repeat(23) + "…"]]);
 });
 
+test("一次多题调用只发一次提醒, 摘要取问题列表", async () => {
+  const f = fixture("tui");
+  await f.dispatch("tool_execution_start", { toolName: "ask_user", args: { questions: [
+    { id: "a", question: "问题一" }, { id: "b", question: "问题二" },
+  ] } });
+  assert.deepEqual(f.calls, [["Pi 等待你回答", "问题一\n问题二"]]);
+});
+
 test("问答通知失败只提示, 不抛错阻止工具执行", async () => {
   const f = fixture("tui", true);
   await f.dispatch("tool_execution_start", { toolName: "ask_user", args: { question: "问题" } });
