@@ -1,6 +1,6 @@
 # @xiaohaih/pi-notify
 
-Pi 整轮任务结束后的跨平台桌面提醒
+Pi 整轮任务结束和等待问答时的跨平台桌面提醒
 
 ## 安装
 
@@ -29,6 +29,9 @@ pi -ne -e ./src/index.ts
 ## 行为
 
 - 监听 `agent_settled`, 不将 `agent_end`、每次工具执行或问答按钮当作整轮结束
+- 监听 `tool_execution_start` 中的 `ask_user` 调用, 有交互界面且未中断时发送 "Pi 等待你回答" 提醒, 正文为问题短摘要; 不影响随后正常的完成通知
+- 问答提醒无需修改 `pi-ask-user`, 两包无直接依赖; 仅按工具名及 `question` 参数识别, 不覆盖 `/ask-user-demo`、自定义输入或补充说明等后续子步骤
+- 问答提醒表示工具即将执行, 不保证弹窗实际显示; 后续拦截、校验失败或客户端不支持交互仍可能无法提问. 若需精确到弹窗显示或覆盖演示命令, 需问答扩展额外发出协作事件
 - 中断、模型错误、没有助手回答、关闭会话时不报完成; 同轮完成不重复提醒
 - 不限制运行模式, TUI、RPC、Print / JSON 和加载了本扩展的 TelePi 均可发送桌面通知; 提醒显示在运行宿主的电脑, 不在远程客户端
 - TelePi 的 TG 完成提醒由 TelePi 独立发送, `/notifications` 不控制本扩展的桌面提醒
@@ -42,7 +45,7 @@ pi -ne -e ./src/index.ts
 
 ## 安全与隐私
 
-问题和回复摘要可能出现在通知中心及锁屏, 自动化和远程任务也会触发宿主桌面提醒. 所有后端均不使用 shell 拼接命令: Windows 通过标准输入 JSON 接收文本并转义 XML, macOS 使用固定 AppleScript 从独立参数读取文本, Linux 使用独立参数及 `--` 分隔符. PowerShell 脚本保留 UTF-8 BOM, 兼容 Windows PowerShell 5.1. 执行超时为 10 秒, 命令缺失、调用失败或不支持的平台在 Pi 内提示, 不重试且不影响任务结果
+任务问题、问答问题和回复摘要可能出现在通知中心及锁屏, 自动化和远程任务也会触发宿主桌面提醒. 所有后端均不使用 shell 拼接命令: Windows 通过标准输入 JSON 接收文本并转义 XML, macOS 使用固定 AppleScript 从独立参数读取文本, Linux 使用独立参数及 `--` 分隔符. PowerShell 脚本保留 UTF-8 BOM, 兼容 Windows PowerShell 5.1. 执行超时为 10 秒, 命令缺失、调用失败或不支持的平台在 Pi 内提示, 不重试且不影响任务结果
 
 SSH、容器、后台服务或未登录的宿主可能无法连接桌面通知服务, 安装扩展不等于具备交互桌面. 不自动安装系统命令或修改通知权限
 
@@ -50,7 +53,7 @@ SSH、容器、后台服务或未登录的宿主可能无法连接桌面通知�
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/index.ts` | 生命周期事件、`/notify-demo` |
+| `src/index.ts` | 生命周期事件、问答开始提醒、`/notify-demo` |
 | `src/completion.ts` | 完成状态跟踪、去重 |
 | `src/desktop-notification.ts` | Windows / macOS / Linux 通知后端、进程超时 |
 | `src/notification-preview.ts` | 通知标题和短摘要 |

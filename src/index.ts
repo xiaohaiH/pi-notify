@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createCompletionTracker, showDesktopNotification } from "./completion.ts";
+import { notificationPreview } from "./notification-preview.ts";
 
 /** 桌面提醒与运行模式无关; TG 消息由 TelePi 宿主独立发送 */
 export function registerNotifyExtension(pi: ExtensionAPI, notify = showDesktopNotification) {
@@ -12,6 +13,17 @@ export function registerNotifyExtension(pi: ExtensionAPI, notify = showDesktopNo
     if (event.message.role === "assistant") {
       const text = event.message.content.filter(part => part.type === "text").map(part => part.text).join("");
       completion.message("assistant", event.message.stopReason, text);
+    }
+  });
+  pi.on("tool_execution_start", async (event, ctx) => {
+    if (event.toolName !== "ask_user" || !ctx.hasUI || ctx.signal?.aborted) return;
+    const question = event.args?.question;
+    if (typeof question !== "string" || !question.trim()) return;
+    const preview = notificationPreview("Pi 等待你回答", question);
+    try {
+      await notify(preview.body, preview.title);
+    } catch {
+      ctx.ui.notify("问答即将开始, 但桌面通知未能送达系统", "warning");
     }
   });
   pi.on("agent_settled", async (event, ctx) => {
