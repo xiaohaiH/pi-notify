@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerNotifyExtension } from "../src/index.ts";
+import { createTerminalFocusTracker } from "../src/terminal-focus.ts";
 
 const loaderUrl = new URL("./core/extensions/loader.js", import.meta.resolve("@earendil-works/pi-coding-agent"));
 const { loadExtensions } = await import(loaderUrl.href);
@@ -20,6 +22,7 @@ test("通知独立加载, 不注册问答工具或命令", async () => {
   assert.equal(extension.tools.size, 0);
   assert.equal(extension.commands.has("ask-user-demo"), false);
   assert.ok(extension.commands.has("notify-demo"));
+  assert.ok(extension.commands.has("notify-status"));
   for (const event of ["before_agent_start", "message_end", "tool_execution_start", "agent_settled", "session_shutdown"]) {
     assert.ok(extension.handlers.has(event));
   }
@@ -30,15 +33,23 @@ function fixture(mode: string, fail = false, aborted = false) {
   const commands = new Map<string, any>();
   const calls: string[][] = [];
   const notices: string[] = [];
+  const writes: string[] = [];
+  const input = Object.assign(new EventEmitter(), { isTTY: true });
+  const focus = createTerminalFocusTracker({ isTTY: true, write: ((data: string) => { writes.push(data); return true; }) as NodeJS.WriteStream["write"] }, input);
   registerNotifyExtension({
     on: (name: string, handler: any) => handlers.set(name, handler),
     registerCommand: (name: string, command: any) => commands.set(name, command),
   } as unknown as ExtensionAPI, async (body, title = "Pi") => {
     calls.push([title, body]);
     if (fail) throw new Error("模拟通知失败");
-  });
-  const ctx = { mode, hasUI: mode === "tui" || mode === "rpc", signal: aborted ? AbortSignal.abort() : new AbortController().signal, ui: { notify: (text: string) => notices.push(text) } };
-  return { calls, notices, demo: () => commands.get("notify-demo").handler("", ctx),
+  }, focus);
+  const ctx = { mode, hasUI: mode === "tui" || mode === "rpc", signal: aborted ? AbortSignal.abort() : new AbortController().signal, ui: {
+    notify: (text: string) => notices.push(text),
+    onTerminalInput: () => { throw new Error("不应依赖会被全屏渲染器拦截的监听"); },
+  } };
+  return { calls, notices, writes, input: (data: string | Buffer) => { input.emit("data", data); }, subscriptions: () => input.listenerCount("data"),
+    status: () => commands.get("notify-status").handler("", ctx),
+    demo: () => commands.get("notify-demo").handler("", ctx),
     dispatch: async (name: string, event: unknown) => { await handlers.get(name)?.(event, ctx); } };
 }
 
@@ -115,4 +126,88 @@ test("通知失败只提示, 不影响任务结束或重复发送", async () => 
   assert.equal(f.notices.length, 1);
   await f.demo();
   assert.equal(f.notices.length, 2);
+});
+
+async function complete(f: ReturnType<typeof fixture>) {
+  await f.dispatch("before_agent_start", { messageType: "user", prompt: "任务" });
+  await f.dispatch("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "完成" }] } });
+  await f.dispatch("agent_settled", { aborted: false });
+}
+
+const questionEvent = { toolName: "ask_user", args: { question: "问题" } };
+
+test("聚焦时抑制完成和问答通知, 演示仍强制发送", async () => {
+  const f = fixture("tui", true);
+  await f.dispatch("session_start", {});
+  assert.deepEqual(f.writes, ["\x1b[?1004h"]);
+  f.input("\x1b[I");
+  await complete(f);
+  await f.dispatch("tool_execution_start", questionEvent);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.notices, []);
+  await f.demo();
+  assert.equal(f.calls.length, 1);
+});
+
+test("未知和失焦时正常通知, 被抑制的完成不延迟补发", async () => {
+  const f = fixture("tui");
+  await f.dispatch("session_start", {});
+  assert.equal(f.input("a"), undefined);
+  await complete(f);
+  await f.dispatch("tool_execution_start", questionEvent);
+  assert.equal(f.calls.length, 2);
+  f.input("\x1b[I");
+  await complete(f);
+  f.input("\x1b[O");
+  await f.dispatch("agent_settled", { aborted: false });
+  assert.equal(f.calls.length, 2);
+  await complete(f);
+  await f.dispatch("tool_execution_start", questionEvent);
+  assert.equal(f.calls.length, 4);
+  f.input("\x1b[I");
+  await complete(f);
+  assert.equal(f.calls.length, 4);
+});
+
+test("启动和关闭清理焦点订阅, 重启恢复未知状态", async () => {
+  const f = fixture("tui");
+  await f.dispatch("session_start", {});
+  f.input("\x1b[I");
+  await f.dispatch("session_start", {});
+  assert.equal(f.subscriptions(), 1);
+  await complete(f);
+  assert.equal(f.calls.length, 1);
+  await f.dispatch("session_shutdown", {});
+  await f.dispatch("session_shutdown", {});
+  assert.equal(f.subscriptions(), 0);
+  assert.deepEqual(f.writes, ["\x1b[?1004h", "\x1b[?1004l", "\x1b[?1004h", "\x1b[?1004l"]);
+});
+
+for (const mode of ["rpc", "print", "json"]) {
+  test(`${mode} 不监听终端焦点或输出控制序列`, async () => {
+    const f = fixture(mode);
+    await f.dispatch("session_start", {});
+    assert.equal(f.subscriptions(), 0);
+    assert.deepEqual(f.writes, []);
+    await complete(f);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+test("焦点诊断命令显示实际状态和事件计数", async () => {
+  const f = fixture("tui");
+  await f.dispatch("session_start", {});
+  await f.status();
+  assert.match(f.notices[0], /焦点: 未知.*事件: 0.*通知: 允许/);
+  f.input("\x1b[O\x1b[I");
+  await f.status();
+  assert.match(f.notices[1], /焦点: 聚焦.*事件: 2.*通知: 抑制/);
+  assert.deepEqual(f.calls, []);
+});
+
+test("非 TTY 输出不启用焦点监听", () => {
+  const focus = createTerminalFocusTracker({ isTTY: false, write: (() => { throw new Error("不应输出"); }) as NodeJS.WriteStream["write"] });
+  focus.start({ mode: "tui" } as Parameters<typeof focus.start>[0]);
+  assert.equal(focus.isFocused(), false);
+  focus.stop();
 });
